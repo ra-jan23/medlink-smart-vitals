@@ -1,0 +1,60 @@
+# MedLink IPMS — full deployment (R11 containerisation)
+#
+#   cp .env.example .env      # fill in real secrets first
+#   docker compose up --build
+#   # first run only, then sign in as admin@medlink.nhs.uk:
+#   curl -X POST http://localhost:3000/api/admin/seed \
+#        -H 'content-type: application/json' -d '{"confirm": true}'
+#
+# The three services mirror the architecture:
+#   app        — Next.js 16 cloud layer (API + SPA)          :3000
+#   simulator  — device-fleet simulator (edge layer)         :3101
+#   realtime   — socket.io event hub                         :3102
+# SQLite is persisted in a named volume; all secrets come from .env.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: file:/data/custom.db
+      SESSION_SECRET: ${SESSION_SECRET:?set in .env}
+      DEVICE_API_KEY: ${DEVICE_API_KEY:?set in .env}
+      INTERNAL_EMIT_KEY: ${INTERNAL_EMIT_KEY:?set in .env}
+      REALTIME_PORT: "3102"
+      SIMULATOR_URL: http://simulator:3101
+      SELF_BASE_URL: http://localhost:3000
+    volumes:
+      - sqlite-data:/data
+    depends_on:
+      - realtime
+    restart: unless-stopped
+
+  simulator:
+    build:
+      context: ./mini-services/device-simulator
+      dockerfile: Dockerfile
+    ports:
+      - "3101:3101"
+    environment:
+      DEVICE_API_KEY: ${DEVICE_API_KEY:?set in .env}
+      NEXT_API_URL: http://app:3000
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  realtime:
+    build:
+      context: ./mini-services/realtime
+      dockerfile: Dockerfile
+    ports:
+      - "3102:3102"
+    environment:
+      INTERNAL_EMIT_KEY: ${INTERNAL_EMIT_KEY:?set in .env}
+    restart: unless-stopped
+
+volumes:
+  sqlite-data:

@@ -1,0 +1,17 @@
+node_modules
+.next
+.git
+db
+download
+upload
+skills
+.videowork
+.zscripts
+agent-ctx
+*.log
+.env
+.env.local
+mini-services/*/node_modules
+mini-services/*/sim.log
+mini-services/*/rt.log
+examples

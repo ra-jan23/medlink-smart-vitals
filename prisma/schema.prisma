@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// MedLink IPMS — Smart Vitals: Intelligent Patient Monitoring System (CMS22301)
+// All data is simulated/synthetic for educational purposes only (no real PHI).
+// ---------------------------------------------------------------------------
+
+model Clinician {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  role         String   @default("CLINICIAN") // ADMIN | CLINICIAN
+  specialty    String?
+  passwordHash String
+  createdAt    DateTime @default(now())
+  patients     Patient[]
+  alerts       Alert[]
+  thresholdEdits ThresholdEdit[]
+}
+
+model Patient {
+  id            String    @id @default(cuid())
+  mrn           String    @unique // Medical Record Number, e.g. SV-1001
+  name          String
+  ageYears      Int
+  sex           String // F | M
+  riskCategory  String // LOW | MEDIUM | HIGH (from chronic conditions + clinical history)
+  conditions    String    @default("[]") // JSON string array, e.g. ["hypertension"]
+  diabetic      Boolean   @default(false) // blood glucose monitored only for diabetics
+  portalCode    String    @unique // patient-portal access code (demo only)
+  baseline      String    @default("{}") // JSON personal resting baselines {hr,spo2,sys,dia,temp,glu}
+  deviceStatus  String    @default("ONLINE") // ONLINE | STALE | OFFLINE
+  deviceBattery Int       @default(100)
+  deviceRssi    Int       @default(-60)
+  lastSeenAt    DateTime?
+  lastLabel     String? // NORMAL | WARNING | CRITICAL
+  clinicianId   String
+  clinician     Clinician @relation(fields: [clinicianId], references: [id])
+  readings      VitalsReading[]
+  thresholds    PatientThreshold?
+  alerts        Alert[]
+  createdAt     DateTime  @default(now())
+
+  @@index([clinicianId])
+}
+
+model VitalsReading {
+  id          String   @id @default(cuid())
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  heartRate   Float?
+  spo2        Float?
+  systolic    Float?
+  diastolic   Float?
+  temperature Float?
+  glucose     Float?
+  collectedAt DateTime // device timestamp
+  receivedAt  DateTime @default(now())
+  delayMs     Int      @default(0)
+  quality     String   @default("GOOD") // GOOD | SUSPECT | BAD
+  qualityNote String?
+  label       String? // final classification NORMAL | WARNING | CRITICAL
+  mlLabel     String?
+  mlConfidence Float?
+  ruleLabel   String?
+  source      String   @default("IOT_SIM")
+
+  @@index([patientId, collectedAt])
+  @@index([quality])
+}
+
+model PatientThreshold {
+  id          String   @id @default(cuid())
+  patientId   String   @unique
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  hrMin       Float?
+  hrMax       Float?
+  spo2Min     Float?
+  sysMin      Float?
+  sysMax      Float?
+  diasMax     Float?
+  tempMin     Float?
+  tempMax     Float?
+  glucoseMin  Float?
+  glucoseMax  Float?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  edits       ThresholdEdit[]
+}
+
+model ThresholdEdit {
+  id          String           @id @default(cuid())
+  thresholdId String
+  threshold   PatientThreshold @relation(fields: [thresholdId], references: [id], onDelete: Cascade)
+  changedById String?
+  changedBy   Clinician?       @relation(fields: [changedById], references: [id])
+  changes     String // JSON diff of changed limits
+  createdAt   DateTime         @default(now())
+}
+
+model Alert {
+  id               String    @id @default(cuid())
+  patientId        String
+  patient          Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  clinicianId      String
+  clinician        Clinician @relation(fields: [clinicianId], references: [id])
+  readingId        String?
+  severity         String // CRITICAL | WARNING | INFO
+  type             String // TACHYCARDIA | DESATURATION | SENSOR_DROPOUT | ...
+  title            String
+  message          String // human-readable, includes patient ID, vitals, timestamp
+  payload          String    @default("{}") // JSON snapshot of vitals + labels
+  status           String    @default("OPEN") // OPEN | ACKNOWLEDGED | RESOLVED
+  trigger          String    @default("ML") // ML | RULE | BOTH | SYSTEM
+  createdAt        DateTime  @default(now())
+  acknowledgedAt   DateTime?
+  acknowledgedById String?
+  resolvedAt       DateTime?
+  resolvedById     String?
+
+  @@index([patientId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ModelRun {
+  id           String   @id @default(cuid())
+  modelName    String // RULES | LOGREG | MLP
+  version      String
+  samples      Int
+  isActive     Boolean  @default(false)
+  metrics      String   @default("{}") // JSON evaluation metrics
+  artifact     String? // JSON model weights / config
+  trainSeconds Float
+  createdAt    DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorType String // ADMIN | CLINICIAN | PATIENT | DEVICE | SYSTEM
+  actorId   String?
+  actorName String?
+  action    String
+  target    String?
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
